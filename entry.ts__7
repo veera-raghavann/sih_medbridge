@@ -1,0 +1,92 @@
+const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { generateSessionExpiry, isOtpValid } from '../../shared/healthUtils.ts';
+
+export default async function(req: Request): Promise<Response> {
+  try {
+    const base44 = createClientFromRequest(req);
+
+    const body = await req.json();
+    const { consent_request_id, otp_code, doctor_name, doctor_id } = body;
+    if (!consent_request_id || !otp_code) {
+      return Response.json({ error: 'Consent request ID and OTP are required' }, { status: 400 });
+    }
+
+    // Find the consent request
+    const consentRequests = await db.asServiceRole.entities.ConsentRequest.filter({ id: consent_request_id });
+    if (!consentRequests || consentRequests.length === 0) {
+      return Response.json({ error: 'Consent request not found' }, { status: 404 });
+    }
+    const consentRequest = consentRequests[0];
+
+    // Verify it belongs to this doctor
+    const expectedDoctorId = doctor_id || 'doc_' + (doctor_name || '').toLowerCase().replace(/\s/g, '_');
+    if (consentRequest.doctor_id !== expectedDoctorId) {
+      return Response.json({ error: 'This consent request does not belong to you' }, { status: 403 });
+    }
+
+    // Check OTP validity
+    if (consentRequest.status === 'verified') {
+      return Response.json({ error: 'This OTP has already been used' }, { status: 400 });
+    }
+
+    if (consentRequest.otp_code !== otp_code) {
+      return Response.json({ error: 'Incorrect OTP. Please verify and try again.' }, { status: 400 });
+    }
+
+    if (!isOtpValid(consentRequest.otp_expiry)) {
+      await db.asServiceRole.entities.ConsentRequest.update(consentRequest.id, { status: 'expired' });
+      return Response.json({ error: 'OTP has expired. Please request a new one.' }, { status: 400 });
+    }
+
+    // OTP is valid — create access session
+    const now = new Date().toISOString();
+    const expiresAt = generateSessionExpiry();
+
+    const session = await db.asServiceRole.entities.AccessSession.create({
+      doctor_id: consentRequest.doctor_id,
+      doctor_name: consentRequest.doctor_name,
+      citizen_id: consentRequest.citizen_id,
+      citizen_name: consentRequest.citizen_name,
+      consent_request_id: consentRequest.id,
+      status: 'active',
+      started_at: now,
+      expires_at: expiresAt
+    });
+
+    // Mark consent request as verified
+    await db.asServiceRole.entities.ConsentRequest.update(consentRequest.id, { status: 'verified' });
+
+    // Log to audit trail
+    await db.asServiceRole.entities.AuditLog.create({
+      actor_id: consentRequest.doctor_id,
+      actor_name: consentRequest.doctor_name,
+      actor_role: 'doctor',
+      citizen_id: consentRequest.citizen_id,
+      event_type: 'otp_verified',
+      session_id: session.id,
+      details: `OTP verified. Session opened for citizen ${consentRequest.citizen_name} (${consentRequest.citizen_id}). Session expires at ${expiresAt}.`
+    });
+
+    await db.asServiceRole.entities.AuditLog.create({
+      actor_id: consentRequest.doctor_id,
+      actor_name: consentRequest.doctor_name,
+      actor_role: 'doctor',
+      citizen_id: consentRequest.citizen_id,
+      event_type: 'session_opened',
+      session_id: session.id,
+      details: `Access session opened. Duration: 30 minutes. Citizen: ${consentRequest.citizen_name}.`
+    });
+
+    return Response.json({
+      session_id: session.id,
+      citizen_id: consentRequest.citizen_id,
+      citizen_name: consentRequest.citizen_name,
+      started_at: now,
+      expires_at: expiresAt
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}

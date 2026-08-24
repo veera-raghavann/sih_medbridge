@@ -1,0 +1,44 @@
+{
+  "name": "AuditLog",
+  "type": "object",
+  "properties": {
+    "actor_id": {
+      "type": "string"
+    },
+    "actor_name": {
+      "type": "string"
+    },
+    "actor_role": {
+      "type": "string"
+    },
+    "citizen_id": {
+      "type": "string",
+      "description": "CitizenProfile health_id being accessed"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "otp_requested",
+        "otp_verified",
+        "session_opened",
+        "session_expired",
+        "ai_query",
+        "record_viewed",
+        "doctor_verified",
+        "account_suspended"
+      ]
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "details": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "actor_id",
+    "actor_name",
+    "event_type",
+    "details"
+  ]
+}

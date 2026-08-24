@@ -1,0 +1,198 @@
+const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { isSessionActive } from '../../shared/healthUtils.ts';
+
+export default async function(req: Request): Promise<Response> {
+  try {
+    const base44 = createClientFromRequest(req);
+
+    const body = await req.json();
+    const { session_id, doctor_name, doctor_id } = body;
+    if (!session_id) return Response.json({ error: 'Session ID is required' }, { status: 400 });
+
+    // Verify the session
+    const sessions = await db.asServiceRole.entities.AccessSession.filter({ id: session_id });
+    if (!sessions || sessions.length === 0) {
+      return Response.json({ error: 'Session not found' }, { status: 404 });
+    }
+    const session = sessions[0];
+
+    const expectedDoctorId = doctor_id || 'doc_' + (doctor_name || '').toLowerCase().replace(/\s/g, '_');
+    if (session.doctor_id !== expectedDoctorId) {
+      return Response.json({ error: 'This session does not belong to you' }, { status: 403 });
+    }
+
+    if (!isSessionActive(session.expires_at)) {
+      await db.asServiceRole.entities.AccessSession.update(session.id, { status: 'expired' });
+      return Response.json({ error: 'Session has expired. Please request new consent.' }, { status: 403 });
+    }
+
+    // Load all health records for this citizen
+    const records = await db.asServiceRole.entities.HealthRecord.filter({ citizen_id: session.citizen_id });
+
+    // Build a structured representation for the AI
+    const recordsByType: Record<string, any[]> = {};
+    records.forEach((r: any) => {
+      if (!recordsByType[r.record_type]) recordsByType[r.record_type] = [];
+      recordsByType[r.record_type].push({
+        title: r.title,
+        source: r.source_hospital,
+        date: r.source_date,
+        details: r.details,
+        structured_data: r.structured_data
+      });
+    });
+
+    const recordsContext = JSON.stringify(recordsByType, null, 2);
+
+    // Load citizen profile
+    const citizens = await db.asServiceRole.entities.CitizenProfile.filter({ health_id: session.citizen_id });
+    const citizen = citizens[0] || {};
+
+    const prompt = `You are MedBridge, an AI health record reconciliation agent operating inside India's ABHA (Ayushman Bharat Health Account) system.
+
+A doctor has consent-based access to the following patient's health records. Your job is to:
+1. Reconcile all records by grouping them by type (diagnosis, allergy, medication, lab, vital, immunization, discharge).
+2. DETECT CONFLICTS — if two records of the same type from different sources/dates contradict each other (e.g., one hospital says "no known allergies" and another documents a specific allergy), flag this as a conflict.
+3. For each conflict, explain the contradiction clearly and give a clinical recommendation.
+4. Produce a clean, structured summary the doctor can scan quickly.
+
+PATIENT: ${citizen.full_name || 'Unknown'}, DOB: ${citizen.dob || 'Unknown'}, Gender: ${citizen.gender || 'Unknown'}, Blood Group: ${citizen.blood_group || 'Unknown'}
+
+HEALTH RECORDS (grouped by type):
+${recordsContext}
+
+Return a JSON object with this exact structure:
+{
+  "patient_summary": {
+    "full_name": "...",
+    "age": ...,
+    "blood_group": "...",
+    "total_records": ...
+  },
+  "sections": [
+    {
+      "type": "allergy|diagnosis|medication|lab|vital|immunization|discharge",
+      "label": "Human-readable label",
+      "records": [
+        {
+          "title": "...",
+          "source": "Hospital name",
+          "date": "YYYY-MM-DD",
+          "details": "Summary",
+          "structured_data": {}
+        }
+      ],
+      "conflicts": [
+        {
+          "description": "What the conflict is",
+          "claim_a": { "source": "...", "date": "...", "statement": "..." },
+          "claim_b": { "source": "...", "date": "...", "statement": "..." },
+          "recommendation": "Clinical recommendation",
+          "severity": "high|medium|low"
+        }
+      ]
+    }
+  ],
+  "overall_flags": ["List of high-priority safety concerns"],
+  "reconciliation_notes": "Brief overall assessment of record consistency"
+}
+
+Focus especially on allergy conflicts, medication interactions, and conflicting diagnoses. Be precise and cite sources for every claim.`;
+
+    const aiResponse = await db.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      response_json_schema: {
+        type: 'object',
+        properties: {
+          patient_summary: {
+            type: 'object',
+            properties: {
+              full_name: { type: 'string' },
+              age: { type: 'number' },
+              blood_group: { type: 'string' },
+              total_records: { type: 'number' }
+            }
+          },
+          sections: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string' },
+                label: { type: 'string' },
+                records: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      title: { type: 'string' },
+                      source: { type: 'string' },
+                      date: { type: 'string' },
+                      details: { type: 'string' }
+                    }
+                  }
+                },
+                conflicts: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      description: { type: 'string' },
+                      claim_a: {
+                        type: 'object',
+                        properties: {
+                          source: { type: 'string' },
+                          date: { type: 'string' },
+                          statement: { type: 'string' }
+                        }
+                      },
+                      claim_b: {
+                        type: 'object',
+                        properties: {
+                          source: { type: 'string' },
+                          date: { type: 'string' },
+                          statement: { type: 'string' }
+                        }
+                      },
+                      recommendation: { type: 'string' },
+                      severity: { type: 'string' }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          overall_flags: { type: 'array', items: { type: 'string' } },
+          reconciliation_notes: { type: 'string' }
+        }
+      }
+    });
+
+    // Log the reconciliation access to audit
+    await db.asServiceRole.entities.AuditLog.create({
+      actor_id: session.doctor_id,
+      actor_name: session.doctor_name,
+      actor_role: 'doctor',
+      citizen_id: session.citizen_id,
+      event_type: 'record_viewed',
+      session_id: session.id,
+      details: `Doctor viewed AI-reconciled health summary for ${session.citizen_name} (${session.citizen_id}). ${records.length} records analyzed.`
+    });
+
+    return Response.json({
+      reconciliation: aiResponse,
+      citizen: {
+        full_name: citizen.full_name,
+        health_id: citizen.health_id,
+        dob: citizen.dob,
+        gender: citizen.gender,
+        blood_group: citizen.blood_group
+      },
+      record_count: records.length
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}

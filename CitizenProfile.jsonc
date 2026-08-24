@@ -1,0 +1,63 @@
+{
+  "name": "CitizenProfile",
+  "type": "object",
+  "properties": {
+    "health_id": {
+      "type": "string",
+      "description": "14-digit ABHA-format Health ID (XX-XXXX-XXXX-XXXX)"
+    },
+    "full_name": {
+      "type": "string"
+    },
+    "dob": {
+      "type": "string",
+      "format": "date"
+    },
+    "gender": {
+      "type": "string",
+      "enum": [
+        "male",
+        "female",
+        "other"
+      ]
+    },
+    "blood_group": {
+      "type": "string",
+      "enum": [
+        "A+",
+        "A-",
+        "B+",
+        "B-",
+        "AB+",
+        "AB-",
+        "O+",
+        "O-"
+      ]
+    },
+    "phone": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "aadhaar_masked": {
+      "type": "string",
+      "description": "Masked Aadhaar number (XXXX-XXXX-1234)"
+    },
+    "address": {
+      "type": "string"
+    },
+    "is_demo_seed": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "health_id",
+    "full_name",
+    "dob",
+    "gender",
+    "email"
+  ]
+}

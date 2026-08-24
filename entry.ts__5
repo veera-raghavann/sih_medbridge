@@ -1,0 +1,195 @@
+const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { generateHealthId, maskAadhaar } from '../../shared/healthUtils.ts';
+
+const DEMO_RECORDS = [
+  // Allergies — CONFLICT: Hospital A says none, Hospital B documents penicillin reaction
+  {
+    record_type: 'allergy',
+    title: 'No Known Drug Allergies',
+    source_hospital: 'AIIMS New Delhi',
+    source_date: '2024-03-15',
+    details: 'Patient screened at admission. No known drug allergies reported. No history of adverse drug reactions.',
+    structured_data: { allergen: 'none_reported', reaction: 'none', severity: 'none', status: 'cleared' }
+  },
+  {
+    record_type: 'allergy',
+    title: 'Penicillin Allergy — Documented Reaction',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2025-02-08',
+    details: 'Patient developed urticaria and mild angioedema within 30 minutes of amoxicillin administration during dental procedure. Reaction documented and treated with antihistamines. Penicillin-class antibiotics flagged as contraindicated.',
+    structured_data: { allergen: 'penicillin', reaction: 'urticaria, angioedema', severity: 'moderate', status: 'active', confirmed_by: 'Dr. R. Menon, Dermatology' }
+  },
+  // Medications
+  {
+    record_type: 'medication',
+    title: 'Metformin 500mg — Twice Daily',
+    source_hospital: 'AIIMS New Delhi',
+    source_date: '2024-03-15',
+    details: 'Prescribed for Type 2 Diabetes management. Ongoing.',
+    structured_data: { drug: 'Metformin', dosage: '500mg', frequency: 'twice daily', status: 'active', indication: 'type 2 diabetes' }
+  },
+  {
+    record_type: 'medication',
+    title: 'Amlodipine 5mg — Once Daily',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2025-01-20',
+    details: 'Prescribed for hypertension. Ongoing.',
+    structured_data: { drug: 'Amlodipine', dosage: '5mg', frequency: 'once daily', status: 'active', indication: 'hypertension' }
+  },
+  {
+    record_type: 'medication',
+    title: 'Atorvastatin 10mg — Once Daily at Night',
+    source_hospital: 'AIIMS New Delhi',
+    source_date: '2024-06-10',
+    details: 'Prescribed for lipid management. Ongoing.',
+    structured_data: { drug: 'Atorvastatin', dosage: '10mg', frequency: 'once daily', status: 'active', indication: 'hyperlipidemia' }
+  },
+  // Diagnoses
+  {
+    record_type: 'diagnosis',
+    title: 'Type 2 Diabetes Mellitus',
+    source_hospital: 'AIIMS New Delhi',
+    source_date: '2023-11-05',
+    details: 'Diagnosed based on HbA1c of 7.8% and fasting glucose of 142 mg/dL. Managed with Metformin and lifestyle modifications.',
+    structured_data: { condition: 'Type 2 Diabetes Mellitus', icd_code: 'E11.9', status: 'active', diagnosed_date: '2023-11-05' }
+  },
+  {
+    record_type: 'diagnosis',
+    title: 'Essential Hypertension',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2025-01-20',
+    details: 'BP readings consistently above 140/90. Started on Amlodipine 5mg.',
+    structured_data: { condition: 'Essential Hypertension', icd_code: 'I10', status: 'active', diagnosed_date: '2025-01-20' }
+  },
+  // Lab results
+  {
+    record_type: 'lab',
+    title: 'HbA1c — 7.8%',
+    source_hospital: 'Dr. Lal PathLabs',
+    source_date: '2024-12-18',
+    details: 'Glycated hemoglobin: 7.8% (target < 7.0%). Indicates suboptimal glycemic control. Metformin dose review recommended.',
+    structured_data: { test: 'HbA1c', value: '7.8%', reference: '< 7.0%', flag: 'high', unit: '%' }
+  },
+  {
+    record_type: 'lab',
+    title: 'Serum Creatinine — 1.4 mg/dL',
+    source_hospital: 'Dr. Lal PathLabs',
+    source_date: '2024-12-18',
+    details: 'Slightly elevated. eGFR ~55 mL/min. Renal function should be considered before prescribing renally-cleared drugs.',
+    structured_data: { test: 'Serum Creatinine', value: '1.4', reference: '0.7-1.3', flag: 'high', unit: 'mg/dL' }
+  },
+  {
+    record_type: 'lab',
+    title: 'Liver Function Test — ALT 45 U/L',
+    source_hospital: 'Thyrocare Labs',
+    source_date: '2025-01-10',
+    details: 'ALT slightly elevated (reference 7-56). AST within normal range. Monitor if prescribing hepatotoxic drugs.',
+    structured_data: { test: 'ALT', value: '45', reference: '7-56', flag: 'borderline', unit: 'U/L' }
+  },
+  // Vitals
+  {
+    record_type: 'vital',
+    title: 'Blood Pressure — 148/92 mmHg',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2025-01-20',
+    details: 'Elevated BP on two separate readings. Patient symptomatic with occasional headaches.',
+    structured_data: { vital: 'BP', value: '148/92', unit: 'mmHg', flag: 'high' }
+  },
+  {
+    record_type: 'vital',
+    title: 'Blood Pressure — 132/84 mmHg',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2025-03-05',
+    details: 'BP improved after 6 weeks of Amlodipine. Near target range.',
+    structured_data: { vital: 'BP', value: '132/84', unit: 'mmHg', flag: 'slightly_high' }
+  },
+  // Immunizations
+  {
+    record_type: 'immunization',
+    title: 'COVID-19 Booster — Covishield',
+    source_hospital: 'Primary Health Centre, Bengaluru',
+    source_date: '2024-09-12',
+    details: 'Precautionary dose administered. No adverse reaction.',
+    structured_data: { vaccine: 'Covishield', dose: 'booster', status: 'completed' }
+  },
+  {
+    record_type: 'immunization',
+    title: 'Influenza Vaccine — 2024-25 Season',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2024-10-20',
+    details: 'Seasonal flu shot. No adverse reaction.',
+    structured_data: { vaccine: 'Influenza', dose: 'annual', status: 'completed' }
+  },
+  // Discharge summaries
+  {
+    record_type: 'discharge',
+    title: 'Discharge Summary — Dental Procedure',
+    source_hospital: 'Fortis Hospital, Bengaluru',
+    source_date: '2025-02-08',
+    details: 'Patient admitted for wisdom tooth extraction. Given amoxicillin prophylaxis. Developed urticaria and mild angioedema 30 minutes post-dose. Treated with IV antihistamine. Discharged with penicillin allergy documented. Advised to avoid penicillin-class antibiotics.',
+    structured_data: { procedure: 'Wisdom tooth extraction', outcome: 'allergic_reaction', allergy_documented: 'penicillin', length_of_stay: '1 day' }
+  },
+  {
+    record_type: 'discharge',
+    title: 'Discharge Summary — Routine Check-up',
+    source_hospital: 'AIIMS New Delhi',
+    source_date: '2024-03-16',
+    details: 'Admitted for routine evaluation and diabetic assessment. No known drug allergies. HbA1c elevated, Metformin continued. Discharged with lifestyle modification advice.',
+    structured_data: { procedure: 'Routine evaluation', outcome: 'stable', length_of_stay: '2 days' }
+  }
+];
+
+export default async function(req: Request): Promise<Response> {
+  try {
+    const base44 = createClientFromRequest(req);
+
+    const body = await req.json();
+    const { full_name, dob, gender, blood_group, phone, email, aadhaar, address, load_demo } = body;
+    if (!full_name || !dob || !gender || !email) {
+      return Response.json({ error: 'Name, DOB, gender, and email are required' }, { status: 400 });
+    }
+
+    // Generate unique health ID
+    let healthId = generateHealthId();
+    let existing = await db.asServiceRole.entities.CitizenProfile.filter({ health_id: healthId });
+    while (existing && existing.length > 0) {
+      healthId = generateHealthId();
+      existing = await db.asServiceRole.entities.CitizenProfile.filter({ health_id: healthId });
+    }
+
+    // Create citizen profile
+    const profile = await db.asServiceRole.entities.CitizenProfile.create({
+      health_id: healthId,
+      full_name: full_name,
+      dob: dob,
+      gender: gender,
+      blood_group: blood_group || 'O+',
+      phone: phone || '',
+      email: email,
+      aadhaar_masked: aadhaar ? maskAadhaar(aadhaar) : '',
+      address: address || '',
+      is_demo_seed: false
+    });
+
+    // If load_demo, create demo health records
+    let createdRecords = 0;
+    if (load_demo) {
+      const records = DEMO_RECORDS.map(r => ({
+        ...r,
+        citizen_id: healthId
+      }));
+      await db.asServiceRole.entities.HealthRecord.bulkCreate(records);
+      createdRecords = records.length;
+    }
+
+    return Response.json({
+      health_id: healthId,
+      profile: profile,
+      records_created: createdRecords
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}

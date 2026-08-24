@@ -1,0 +1,46 @@
+{
+  "name": "AccessSession",
+  "type": "object",
+  "properties": {
+    "doctor_id": {
+      "type": "string"
+    },
+    "doctor_name": {
+      "type": "string"
+    },
+    "citizen_id": {
+      "type": "string",
+      "description": "CitizenProfile health_id"
+    },
+    "citizen_name": {
+      "type": "string"
+    },
+    "consent_request_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "expired"
+      ],
+      "default": "active"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "doctor_id",
+    "doctor_name",
+    "citizen_id",
+    "status",
+    "started_at",
+    "expires_at"
+  ]
+}

@@ -1,0 +1,85 @@
+const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { generateOtp, generateOtpExpiry } from '../../shared/healthUtils.ts';
+import { sendOtpSms } from '../../shared/smsUtils.ts';
+
+export default async function(req: Request): Promise<Response> {
+  try {
+    const base44 = createClientFromRequest(req);
+
+    const body = await req.json();
+    const { health_id, doctor_name, doctor_id } = body;
+    if (!health_id) return Response.json({ error: 'Health ID is required' }, { status: 400 });
+    if (!doctor_name) return Response.json({ error: 'Doctor name is required' }, { status: 400 });
+
+    // Find the citizen by health_id
+    const citizens = await db.asServiceRole.entities.CitizenProfile.filter({ health_id });
+    if (!citizens || citizens.length === 0) {
+      return Response.json({ error: 'No citizen found with this Health ID' }, { status: 404 });
+    }
+    const citizen = citizens[0];
+
+    // Generate OTP and consent request
+    const otpCode = generateOtp();
+    const otpExpiry = generateOtpExpiry();
+
+    const consentRequest = await db.asServiceRole.entities.ConsentRequest.create({
+      doctor_id: doctor_id || 'doc_' + doctor_name.toLowerCase().replace(/\s/g, '_'),
+      doctor_name: doctor_name,
+      citizen_id: citizen.health_id,
+      citizen_name: citizen.full_name,
+      citizen_email: citizen.email,
+      otp_code: otpCode,
+      otp_expiry: otpExpiry,
+      status: 'pending'
+    });
+
+    // Attempt to send OTP via email to the citizen
+    let emailSent = false;
+    let demoFallback = false;
+    try {
+      await db.asServiceRole.integrations.Core.SendEmail({
+        to: citizen.email,
+        subject: 'MedBridge Consent OTP — Doctor Access Request',
+        body: `Dear ${citizen.full_name},\n\nA doctor (${doctor_name}) has requested access to your health records via MedBridge.\n\nYour consent OTP is: ${otpCode}\n\nThis OTP is valid for 10 minutes. Share this OTP with the doctor only if you consent to this access.\n\nIf you did not expect this request, please ignore this email.\n\n— MedBridge (ABDM-compliant Health Record System)`
+      });
+      emailSent = true;
+    } catch (emailError) {
+      // Email delivery failed (citizen email may not be a registered app user)
+      demoFallback = true;
+    }
+
+    // Attempt to send OTP via SMS using textbee.dev gateway
+    let smsSent = false;
+    let smsError = null;
+    if (citizen.phone) {
+      const smsResult = await sendOtpSms(citizen.phone, otpCode, citizen.full_name, doctor_name);
+      smsSent = smsResult.sent;
+      smsError = smsResult.error;
+    }
+
+    // Log the OTP request to audit trail
+    await db.asServiceRole.entities.AuditLog.create({
+      actor_id: doctor_id || 'doc_' + doctor_name.toLowerCase().replace(/\s/g, '_'),
+      actor_name: doctor_name,
+      actor_role: 'doctor',
+      citizen_id: citizen.health_id,
+      event_type: 'otp_requested',
+      details: `Doctor ${doctor_name} requested consent OTP for citizen ${citizen.full_name} (${citizen.health_id}). Email sent: ${emailSent}. SMS sent: ${smsSent}${smsError ? ' (' + smsError + ')' : ''}`
+    });
+
+    return Response.json({
+      consent_request_id: consentRequest.id,
+      citizen_name: citizen.full_name,
+      citizen_health_id: citizen.health_id,
+      otp_expiry: otpExpiry,
+      email_sent: emailSent,
+      sms_sent: smsSent,
+      demo_fallback: demoFallback && !smsSent,
+      ...(demoFallback && !smsSent ? { demo_otp: otpCode } : {})
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}

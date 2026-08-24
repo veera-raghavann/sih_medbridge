@@ -1,0 +1,44 @@
+{
+  "name": "QueryLog",
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string"
+    },
+    "doctor_id": {
+      "type": "string"
+    },
+    "doctor_name": {
+      "type": "string"
+    },
+    "citizen_id": {
+      "type": "string"
+    },
+    "query": {
+      "type": "string"
+    },
+    "response": {
+      "type": "string"
+    },
+    "safety_flag": {
+      "type": "string",
+      "enum": [
+        "safe",
+        "caution",
+        "contraindicated",
+        "informational"
+      ]
+    },
+    "citations": {
+      "type": "string",
+      "description": "JSON string of source citations"
+    }
+  },
+  "required": [
+    "session_id",
+    "doctor_id",
+    "query",
+    "response",
+    "safety_flag"
+  ]
+}

@@ -1,0 +1,49 @@
+const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me: async()=>null }, entities:new Proxy({}, { get:()=>({ filter:async()=>[], get:async()=>null, create:async()=>({}), update:async()=>({}), delete:async()=>({}) }) }), integrations:{ Core:{ UploadFile:async()=>({ file_url:'' }) } } };
+
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+
+export default async function(req: Request): Promise<Response> {
+  try {
+    const base44 = createClientFromRequest(req);
+
+    // Fetch all audit logs (most recent first)
+    const auditLogs = await db.asServiceRole.entities.AuditLog.list('-created_date', 100);
+
+    // Fetch all citizen profiles
+    const citizens = await db.asServiceRole.entities.CitizenProfile.list('-created_date', 100);
+
+    // Fetch all access sessions
+    const sessions = await db.asServiceRole.entities.AccessSession.list('-started_at', 50);
+
+    // Fetch all query logs
+    const queries = await db.asServiceRole.entities.QueryLog.list('-created_date', 50);
+
+    // Compute analytics
+    const eventCounts: Record<string, number> = {};
+    auditLogs.forEach((log: any) => {
+      eventCounts[log.event_type] = (eventCounts[log.event_type] || 0) + 1;
+    });
+
+    const conflictDetectionRate = queries.length > 0
+      ? Math.round((queries.filter((q: any) => q.safety_flag === 'caution' || q.safety_flag === 'contraindicated').length / queries.length) * 100)
+      : 0;
+
+    return Response.json({
+      audit_logs: auditLogs,
+      citizens,
+      sessions,
+      queries,
+      analytics: {
+        total_citizens: citizens.length,
+        total_sessions: sessions.length,
+        total_queries: queries.length,
+        total_audit_events: auditLogs.length,
+        event_counts: eventCounts,
+        conflict_detection_rate: conflictDetectionRate,
+        active_sessions: sessions.filter((s: any) => s.status === 'active').length
+      }
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}

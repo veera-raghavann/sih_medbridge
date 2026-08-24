@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 210 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 210 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 210 47% 11%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 210 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 199 89% 48%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 199 89% 48%;
+    --radius: 0.5rem;
+    --font-heading: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+    /* ABHA Brand Colors */
+    --abha-green: 149 100% 20%;
+    --abha-green-light: 149 60% 35%;
+    --abha-green-fg: 0 0% 100%;
+    --abha-bg: 0 0% 98%;
+
+    /* MedBridge Brand Colors */
+    --mb-navy: 213 68% 14%;
+    --mb-navy-light: 213 50% 22%;
+    --mb-teal: 178 91% 34%;
+    --mb-teal-light: 178 80% 45%;
+    --mb-amber: 38 92% 50%;
+    --mb-amber-light: 38 92% 55%;
+    --mb-clinical: 210 40% 98%;
+    --mb-foreground: 210 47% 11%;
+    --mb-muted: 210 40% 96%;
+    --mb-muted-foreground: 215 16% 47%;
+  }
+
+  .dark {
+    --background: 213 68% 14%;
+    --foreground: 0 0% 98%;
+    --card: 213 50% 18%;
+    --card-foreground: 0 0% 98%;
+    --popover: 213 50% 18%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 178 91% 34%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 213 50% 22%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 213 50% 22%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 178 91% 34%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62% 30%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 213 50% 25%;
+    --input: 213 50% 25%;
+    --ring: 178 91% 34%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground font-body antialiased;
+  }
+}
+
+@layer components {
+  .abha-gradient {
+    background: linear-gradient(135deg, hsl(149 100% 20%) 0%, hsl(149 60% 28%) 100%);
+  }
+  .mb-gradient {
+    background: linear-gradient(135deg, hsl(213 68% 14%) 0%, hsl(213 50% 20%) 100%);
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 3px;
+  }
+}

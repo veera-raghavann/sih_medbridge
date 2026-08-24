@@ -1,0 +1,46 @@
+{
+  "name": "ConsentRequest",
+  "type": "object",
+  "properties": {
+    "doctor_id": {
+      "type": "string"
+    },
+    "doctor_name": {
+      "type": "string"
+    },
+    "citizen_id": {
+      "type": "string",
+      "description": "CitizenProfile health_id"
+    },
+    "citizen_name": {
+      "type": "string"
+    },
+    "citizen_email": {
+      "type": "string"
+    },
+    "otp_code": {
+      "type": "string"
+    },
+    "otp_expiry": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "verified",
+        "expired"
+      ],
+      "default": "pending"
+    }
+  },
+  "required": [
+    "doctor_id",
+    "doctor_name",
+    "citizen_id",
+    "otp_code",
+    "otp_expiry",
+    "status"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "name": "HealthRecord",
+  "type": "object",
+  "properties": {
+    "citizen_id": {
+      "type": "string",
+      "description": "Reference to CitizenProfile health_id"
+    },
+    "record_type": {
+      "type": "string",
+      "enum": [
+        "diagnosis",
+        "allergy",
+        "medication",
+        "lab",
+        "vital",
+        "immunization",
+        "discharge"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "source_hospital": {
+      "type": "string",
+      "description": "Hospital or institution that generated this record"
+    },
+    "source_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "details": {
+      "type": "string",
+      "description": "Human-readable summary of the record"
+    },
+    "structured_data": {
+      "type": "object",
+      "description": "Structured JSON for AI reconciliation (e.g. {allergen, reaction, severity} for allergies)"
+    }
+  },
+  "required": [
+    "citizen_id",
+    "record_type",
+    "title",
+    "source_hospital",
+    "source_date",
+    "details"
+  ]
+}
